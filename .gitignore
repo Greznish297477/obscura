@@ -1,0 +1,19 @@
+node_modules/
+dist/
+build/
+.DS_Store
+*.log
+
+# Rust
+src-tauri/target/
+
+# Android / signing — НИКОГДА не коммить
+*.keystore
+*.jks
+keystore.properties
+local.properties
+src-tauri/gen/android/app/*.apk
+src-tauri/gen/android/app/*.aab
+
+# updater signing
+*.key
