@@ -165,8 +165,12 @@ jobs:
           done
 
       - name: Upload APK
-        uses: softprops/action-gh-release@v2
-        with:
-          files: out/*.apk
-          tag_name: v0.1.0
-          fail_on_unmatched_files: false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # удалить старый unsigned APK, чтобы не путался
+          gh release view v0.1.0 --json assets -q '.assets[].name' | grep -i unsigned \
+            | xargs -r -I{} gh release delete-asset v0.1.0 "{}" --yes || true
+          gh release upload v0.1.0 out/*.apk --clobber
+          echo "=== релиз v0.1.0 после загрузки ==="
+          gh release view v0.1.0 --json assets -q '.assets[] | .name + "  " + (.size|tostring)'
