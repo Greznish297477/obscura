@@ -1,54 +1,117 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Упрощённый движок блокировки. На первом этапе — доменный список,
-/// позже заменяется на полноценный EasyList-парсер (крейт `adblock`).
+/// Категории блокировки — зеркалит src/core/blocklist.ts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlockCategory {
+    Ads,
+    Trackers,
+    Fingerprint,
+    Cookies,
+    Malware,
+}
+
+/// Реальный классификатор URL. Полный EasyList-парсер (крейт `adblock`)
+/// подключается позже; сейчас — доменный список, идентичный фронтенду.
 pub struct PrivacyEngine {
-    blocked_domains: HashSet<&'static str>,
+    ads: HashSet<&'static str>,
+    trackers: HashSet<&'static str>,
+    fingerprint: HashSet<&'static str>,
+    malware: HashSet<&'static str>,
     blocked: AtomicU64,
     checks: AtomicU64,
 }
 
 impl PrivacyEngine {
     pub fn new() -> Self {
-        let blocked_domains: HashSet<&'static str> = [
-            "doubleclick.net",
-            "googlesyndication.com",
-            "google-analytics.com",
-            "googletagmanager.com",
-            "facebook.com/tr",
-            "connect.facebook.net",
-            "adservice.google.com",
-            "moatads.com",
-            "scorecardresearch.com",
-            "quantserve.com",
-            "adnxs.com",
-            "criteo.com",
-            "taboola.com",
-            "outbrain.com",
-            "hotjar.com",
-            "mixpanel.com",
-            "segment.io",
-            "amplitude.com",
-        ]
-        .into_iter()
-        .collect();
+        let ads: HashSet<&'static str> = [
+            "doubleclick.net", "googlesyndication.com", "adservice.google.com",
+            "adnxs.com", "taboola.com", "outbrain.com", "criteo.com", "moatads.com",
+            "zedo.com", "openx.net", "rubiconproject.com", "pubmatic.com",
+            "casalemedia.com", "adform.net", "amazon-adsystem.com", "smartadserver.com",
+            "yieldmo.com", "bidswitch.net", "sovrn.com", "indexww.com",
+        ].into_iter().collect();
+
+        let trackers: HashSet<&'static str> = [
+            "google-analytics.com", "googletagmanager.com", "connect.facebook.net",
+            "facebook.com/tr", "scorecardresearch.com", "quantserve.com", "hotjar.com",
+            "mixpanel.com", "segment.io", "amplitude.com", "newrelic.com",
+            "appsflyer.com", "branch.io", "mouseflow.com", "fullstory.com",
+            "clarity.ms", "mc.yandex.ru", "counter.yadro.ru",
+        ].into_iter().collect();
+
+        let fingerprint: HashSet<&'static str> = [
+            "fpjs.io", "fingerprintjs.com",
+        ].into_iter().collect();
+
+        let malware: HashSet<&'static str> = [
+            "coin-hive.com", "coinhive.com",
+        ].into_iter().collect();
 
         Self {
-            blocked_domains,
+            ads,
+            trackers,
+            fingerprint,
+            malware,
             blocked: AtomicU64::new(0),
             checks: AtomicU64::new(0),
         }
     }
 
-    pub fn is_blocked(&self, url: &str) -> bool {
-        self.checks.fetch_add(1, Ordering::Relaxed);
+    /// Разбирает URL в (hostname, hostname/первый-сегмент-пути).
+    fn parts(url: &str) -> (String, String) {
         let lower = url.to_ascii_lowercase();
-        let hit = self.blocked_domains.iter().any(|d| lower.contains(d));
-        if hit {
+        let no_scheme = lower
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_start_matches("www.");
+        let mut it = no_scheme.split('/');
+        let host = it.next().unwrap_or("").split(':').next().unwrap_or("").to_string();
+        let first_path = it.next().unwrap_or("").to_string();
+        if first_path.is_empty() {
+            (host.clone(), host)
+        } else {
+            (host, format!("{host}/{first_path}"))
+        }
+    }
+
+    /// Возвращает категории, по которым URL блокируется (пусто = разрешён).
+    pub fn classify(&self, url: &str) -> Vec<BlockCategory> {
+        self.checks.fetch_add(1, Ordering::Relaxed);
+        let (host, host_path) = Self::parts(url);
+
+        // правило совпадает, если: host == d, host — поддомен d, либо host+путь == d
+        let hit = |set: &HashSet<&'static str>| -> bool {
+            set.iter().any(|d| {
+                host == *d
+                    || host.ends_with(&format!(".{d}"))
+                    || host_path == *d
+            })
+        };
+
+        let mut categories = Vec::new();
+        if hit(&self.malware) {
+            categories.push(BlockCategory::Malware);
+        }
+        if hit(&self.ads) {
+            categories.push(BlockCategory::Ads);
+        }
+        if hit(&self.trackers) {
+            categories.push(BlockCategory::Trackers);
+        }
+        if hit(&self.fingerprint) {
+            categories.push(BlockCategory::Fingerprint);
+        }
+
+        if !categories.is_empty() {
             self.blocked.fetch_add(1, Ordering::Relaxed);
         }
-        hit
+        categories
+    }
+
+    pub fn is_blocked(&self, url: &str) -> bool {
+        !self.classify(url).is_empty()
     }
 
     pub fn blocked_count(&self) -> u64 {
@@ -68,5 +131,35 @@ impl PrivacyEngine {
 impl Default for PrivacyEngine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_ad_domain() {
+        let e = PrivacyEngine::new();
+        assert!(e.is_blocked("https://doubleclick.net/pixel"));
+    }
+
+    #[test]
+    fn blocks_tracker_subdomain() {
+        let e = PrivacyEngine::new();
+        assert!(e.is_blocked("https://www.google-analytics.com/collect"));
+    }
+
+    #[test]
+    fn blocks_malware() {
+        let e = PrivacyEngine::new();
+        assert_eq!(e.classify("https://coin-hive.com/")[0], BlockCategory::Malware);
+    }
+
+    #[test]
+    fn allows_clean_site() {
+        let e = PrivacyEngine::new();
+        assert!(!e.is_blocked("https://example.com/"));
+        assert!(!e.is_blocked("https://www.wikipedia.org/"));
     }
 }

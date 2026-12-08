@@ -6,9 +6,13 @@ use std::sync::Mutex;
 use tauri_plugin_updater::UpdaterExt;
 
 #[tauri::command]
-fn privacy_check_url(url: String, engine: tauri::State<'_, Mutex<PrivacyEngine>>) -> Result<bool, String> {
+fn privacy_check_url(url: String, engine: tauri::State<'_, Mutex<PrivacyEngine>>) -> Result<serde_json::Value, String> {
     let e = engine.lock().map_err(|_| "lock")?;
-    Ok(e.is_blocked(&url))
+    let categories = e.classify(&url);
+    Ok(serde_json::json!({
+        "blocked": !categories.is_empty(),
+        "categories": categories
+    }))
 }
 
 #[tauri::command]

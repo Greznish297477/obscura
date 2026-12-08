@@ -13,7 +13,8 @@
   import ZenStart from "./features/browser/ZenStart.svelte";
   import WebView from "./features/browser/WebView.svelte";
   import { animate, stagger } from "./core/animations";
-  import { classify, type BlockCategory } from "./core/blocklist";
+  import { type BlockCategory } from "./core/blocklist";
+  import { classifyUrl } from "./core/privacy";
 
   const APP_VERSION = "0.1.0";
   const plat = getPlatform();
@@ -136,14 +137,17 @@
       refreshRecent();
     }
 
-    // настоящая классификация вместо случайных чисел
-    const verdict = classify(url);
-    const hits = verdict.blocked ? verdict.categories.length : 0;
-    if (hits > 0) tab.blocked += hits;
-
-    if (record && (isSearch ? settings.history.recordSearch : true)) {
-      recordVisit({ url, title: tab.title, blocked: hits });
-    }
+    // настоящая классификация: Rust в Tauri, локальный список в dev
+    void classifyUrl(url).then((verdict) => {
+      const hits = verdict.blocked ? verdict.categories.length : 0;
+      if (hits > 0) {
+        const t = tabs.find((x) => x.id === tab.id);
+        if (t) t.blocked += hits;
+      }
+      if (record && (isSearch ? settings.history.recordSearch : true)) {
+        recordVisit({ url, title: tab.title, blocked: hits });
+      }
+    });
 
     setTimeout(() => {
       const t = tabs.find((x) => x.id === activeId);
