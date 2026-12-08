@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Прописывает signingConfig для release-сборки Android в gen/android/app/build.gradle.kts
- * Читает параметры из переменных окружения (в CI) или из ~/.obscura/signing/keystore.properties (локально).
- * Идемпотентен: повторный запуск не дублирует блок.
+ * Добавляет release-подпись в сгенерированный gen/android/app/build.gradle.kts.
+ * Идемпотентен. Значения берутся из env (CI) или ~/.obscura/signing/keystore.properties (локально).
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,9 +16,9 @@ if (!existsSync(gradle)) {
 
 function fromProps() {
   const p = join(homedir(), ".obscura", "signing", "keystore.properties");
-  if (!existsSync(p)) return null;
+  if (!existsSync(p)) return {};
   const out = {};
-  for (const line of readFileSync(p, "utf8").split(/\r?\n/)) {
+  for (const line of readFileSync(p, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/)) {
     const m = line.match(/^(\w+)=(.*)$/);
     if (m) out[m[1]] = m[2];
   }
@@ -27,61 +26,74 @@ function fromProps() {
 }
 
 const props = fromProps();
-const storeFile = process.env.OBSCURA_KEYSTORE_PATH ?? props?.storeFile;
-const storePassword = process.env.OBSCURA_KEYSTORE_PASSWORD ?? props?.storePassword;
-const keyAlias = process.env.OBSCURA_KEY_ALIAS ?? props?.keyAlias ?? "obscura";
-const keyPassword = process.env.OBSCURA_KEY_PASSWORD ?? props?.keyPassword;
+const storeFile = process.env.OBSCURA_KEYSTORE_PATH ?? props.storeFile;
+const storePassword = process.env.OBSCURA_KEYSTORE_PASSWORD ?? props.storePassword;
+const keyAlias = process.env.OBSCURA_KEY_ALIAS ?? props.keyAlias ?? "obscura";
+const keyPassword = process.env.OBSCURA_KEY_PASSWORD ?? props.keyPassword;
 
 if (!storeFile || !storePassword) {
-  console.error("Нет данных keystore. Задай OBSCURA_KEYSTORE_PATH + OBSCURA_KEYSTORE_PASSWORD.");
+  console.error("Нет keystore: задай OBSCURA_KEYSTORE_PATH и OBSCURA_KEYSTORE_PASSWORD");
   process.exit(1);
 }
 
+const MARK = "// OBSCURA_SIGNING";
 let src = readFileSync(gradle, "utf8");
-const marker = "// OBSCURA_SIGNING_BEGIN";
 
-if (src.includes(marker)) {
-  console.log("signingConfig уже прописан — пропускаю.");
+if (src.includes(MARK)) {
+  console.log("Подпись уже прописана — пропускаю.");
   process.exit(0);
 }
 
-const escapedPath = storeFile.replace(/\\/g, "/");
+const g = (v) => String(v ?? "").replace(/\\/g, "/").replace(/"/g, '\\"');
 
-const signingBlock = `
-${marker}
-val obscuraStoreFile = System.getenv("OBSCURA_KEYSTORE_PATH") ?: "${escapedPath}"
-val obscuraStorePassword = System.getenv("OBSCURA_KEYSTORE_PASSWORD") ?: "${storePassword}"
-val obscuraKeyAlias = System.getenv("OBSCURA_KEY_ALIAS") ?: "${keyAlias}"
-val obscuraKeyPassword = System.getenv("OBSCURA_KEY_PASSWORD") ?: "${keyPassword}"
-// OBSCURA_SIGNING_END
+const vars = `
+${MARK}_VARS_BEGIN
+val obscuraStorePath = System.getenv("OBSCURA_KEYSTORE_PATH") ?: "${g(storeFile)}"
+val obscuraStorePassword = System.getenv("OBSCURA_KEYSTORE_PASSWORD") ?: "${g(storePassword)}"
+val obscuraKeyAliasValue = System.getenv("OBSCURA_KEY_ALIAS") ?: "${g(keyAlias)}"
+val obscuraKeyPassword = System.getenv("OBSCURA_KEY_PASSWORD") ?: "${g(keyPassword)}"
+${MARK}_VARS_END
 `;
 
-// Вставляем переменные на верхнем уровне (после первого import-блока)
-src = src.replace(/^(import .*?\n)(?!import)/ms, (m) => m + signingBlock);
+// 1) переменные — после последнего import на верхнем уровне
+const importMatches = [...src.matchAll(/^import .*$/gm)];
+if (importMatches.length === 0) {
+  console.error("Не нашёл import-блок в build.gradle.kts");
+  process.exit(1);
+}
+const lastImport = importMatches[importMatches.length - 1];
+const insertAt = lastImport.index + lastImport[0].length;
+src = src.slice(0, insertAt) + "\n" + vars + src.slice(insertAt);
 
-// Добавляем signingConfigs внутрь android { }
+// 2) signingConfigs — первым делом внутри android { }
 const signingConfigs = `
+    ${MARK}_CONFIGS_BEGIN
     signingConfigs {
         create("release") {
-            storeFile = file(obscuraStoreFile)
+            storeFile = file(obscuraStorePath)
             storePassword = obscuraStorePassword
-            keyAlias = obscuraKeyAlias
+            keyAlias = obscuraKeyAliasValue
             keyPassword = obscuraKeyPassword
         }
     }
+    ${MARK}_CONFIGS_END
 `;
 
-if (!src.includes("signingConfigs")) {
-  src = src.replace(/(\n\s*android\s*\{)/, `$1${signingConfigs}`);
+const androidIdx = src.indexOf("\nandroid {");
+if (androidIdx === -1) {
+  console.error("Не нашёл блок android { }");
+  process.exit(1);
 }
+let bodyStart = androidIdx + "\nandroid {".length;
+src = src.slice(0, bodyStart) + signingConfigs + src.slice(bodyStart);
 
-// Привязываем к release buildType
-if (!src.includes('signingConfig = signingConfigs.getByName("release")')) {
-  src = src.replace(
-    /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
-    `$1\n            signingConfig = signingConfigs.getByName("release")`
-  );
+// 3) привязать к release buildType
+const releaseRe = /(getByName\("release"\)\s*\{)/;
+if (!releaseRe.test(src)) {
+  console.error("Не нашёл getByName(\"release\")");
+  process.exit(1);
 }
+src = src.replace(releaseRe, `$1\n            signingConfig = signingConfigs.getByName("release")`);
 
 writeFileSync(gradle, src, "utf8");
-console.log("✓ signingConfig для release добавлен в", gradle);
+console.log("✓ release-подпись добавлена в", gradle);

@@ -91,7 +91,8 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
+            "platform-tools" "platforms;android-37" "platforms;android-34" \
+            "build-tools;37.0.0" "build-tools;34.0.0" \
             "ndk;27.0.12077973" "cmdline-tools;latest" > /dev/null
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -129,9 +130,9 @@ jobs:
       - name: Build APK
         run: |
           if [ -n "$OBSCURA_KEYSTORE_PATH" ]; then
-            npx tauri android build --apk --release
+            npx tauri android build --apk --target aarch64 armv7
           else
-            npx tauri android build --apk
+            npx tauri android build --apk --debug --target aarch64 armv7
           fi
 
       - name: Collect APKs
@@ -143,6 +144,14 @@ jobs:
                 cp "$f" "out/obscura-${b}-${{ github.ref_name }}.apk"
               done
           ls -la out
+
+      - name: Verify APK signature
+        run: |
+          APKSIG=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          for apk in out/*.apk; do
+            echo "== $apk"
+            "$APKSIG" verify --print-certs "$apk" | head -8
+          done
 
       - name: Upload APK
         uses: softprops/action-gh-release@v2

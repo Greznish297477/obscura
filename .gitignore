@@ -17,3 +17,6 @@ src-tauri/gen/android/app/*.aab
 
 # updater signing
 *.key
+# generated android/ios projects (CI regenerates them)
+src-tauri/gen/
+
