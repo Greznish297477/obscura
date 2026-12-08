@@ -13,6 +13,7 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
+  # ---------- Windows / Linux / macOS ----------
   desktop:
     strategy:
       fail-fast: false
@@ -22,8 +23,6 @@ jobs:
             target: x86_64-pc-windows-msvc
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          - os: macos-latest
-            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +34,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
       - name: Linux dependencies
         if: matrix.os == 'ubuntu-22.04'
@@ -43,20 +41,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 
-      - run: npm ci --ignore-scripts
-      - run: npm run build
+      - name: Install frontend deps
+        run: npm ci
 
-      - uses: tauri-apps/tauri-action@v0
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build Tauri app
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Obscura ${{ github.ref_name }}"
-          releaseBody: "Обновление Obscura. Полный список изменений в CHANGELOG.md"
+          releaseBody: "Установщики для Windows и Linux. Android APK — в этом же релизе."
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }}
 
+  # ---------- Android (debug APK, ставится на телефон сразу) ----------
   android:
     runs-on: ubuntu-latest
     steps:
@@ -77,30 +80,52 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - run: npm ci --ignore-scripts
-      - run: npm run build
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Install Tauri CLI
+        run: npm install -D @tauri-apps/cli@^2
 
       - name: Init Android project
         run: npx tauri android init --ci
 
-      - name: Build APKs
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
-        run: npx tauri android build --apk --split-per-abi
+      - name: Restore keystore (если секрет задан)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/obscura.keystore"
+          echo "OBSCURA_KEYSTORE_PATH=$RUNNER_TEMP/obscura.keystore" >> "$GITHUB_ENV"
+          echo "OBSCURA_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "OBSCURA_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "OBSCURA_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
 
-      - name: Rename APKs
+      - name: Wire signing into Gradle
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: node scripts/android-signing.mjs
+
+      - name: Build APK (release if signed, else debug)
+        run: |
+          if [ -n "$OBSCURA_KEYSTORE_PATH" ]; then
+            npx tauri android build --apk --release
+          else
+            npx tauri android build --apk
+          fi
+
+      - name: Collect APKs
         run: |
           mkdir -p out
-          for f in src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk \
-                   src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk; do
-            [ -f "$f" ] || continue
-            b=$(basename "$f" .apk)
-            cp "$f" "out/${b}-${{ github.ref_name }}.apk"
-          done
+          find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -print0 \
+            | while IFS= read -r -d '' f; do
+                b=$(basename "$f" .apk)
+                cp "$f" "out/obscura-${b}-${{ github.ref_name }}.apk"
+              done
           ls -la out
 
-      - name: Upload APKs to release
+      - name: Upload APK to release
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
           tag_name: ${{ github.ref_name }}
+          fail_on_unmatched_files: false
