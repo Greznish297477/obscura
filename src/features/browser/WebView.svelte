@@ -2,6 +2,7 @@
   import Icon from "../../core/components/ui/Icon.svelte";
   import { classify, CATEGORY_LABEL, type BlockCategory } from "../../core/blocklist";
   import { settings } from "../../core/settings.svelte";
+  import { applyProtections } from "../../core/protections";
 
   let {
     url = "",
@@ -67,6 +68,24 @@
   function onLoad() {
     loading = false;
     canBack = true;
+    // защиты применяются к доступному (same-origin) документу
+    try {
+      const doc = iframeEl?.contentDocument;
+      if (doc) {
+        const removed = applyProtections(doc, {
+          blockFingerprint: settings.privacy.blockFingerprint,
+          blockWebRTC: settings.privacy.blockWebRTC,
+          blockTrackers: settings.privacy.blockTrackers
+        });
+        if (removed > 0) {
+          onblocked(
+            Array.from({ length: removed }, () => "trackers" as BlockCategory)
+          );
+        }
+      }
+    } catch {
+      /* cross-origin: защита через нативный WebView-слой */
+    }
   }
 
   const isBlockedPage = $derived(verdict.blocked && verdict.categories.includes("malware"));
