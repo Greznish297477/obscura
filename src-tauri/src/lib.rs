@@ -33,7 +33,8 @@ async fn updater_check(app: tauri::AppHandle) -> Result<Option<serde_json::Value
     match updater.check().await {
         Ok(Some(u)) => Ok(Some(serde_json::json!({
             "version": u.version,
-            "date": u.date,
+            "currentVersion": u.current_version,
+            "date": u.date.map(|d| d.to_string()),
             "body": u.body
         }))),
         Ok(None) => Ok(None),
