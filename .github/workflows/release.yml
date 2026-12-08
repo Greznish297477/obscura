@@ -152,7 +152,7 @@ jobs:
           find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -print0 \
             | while IFS= read -r -d '' f; do
                 b=$(basename "$f" .apk)
-                cp "$f" "out/obscura-${b}-${{ github.ref_name }}.apk"
+                cp "$f" "out/obscura-${b}.apk"
               done
           ls -la out
 
@@ -168,5 +168,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
-          tag_name: ${{ github.ref_name }}
+          tag_name: v0.1.0
           fail_on_unmatched_files: false
