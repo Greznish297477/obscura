@@ -205,6 +205,7 @@
       if (hits > 0) {
         const t = tabs.find((x) => x.id === tab.id);
         if (t) t.blocked += hits;
+        bumpCategory(verdict.categories);
       }
       if (record && (isSearch ? settings.history.recordSearch : true)) {
         recordVisit({ url, title: tab.title, blocked: hits });
@@ -305,6 +306,23 @@
         break;
     }
   }
+
+  // ---------- статистика блокировок по категориям ----------
+  interface CategoryStat { ads: number; trackers: number; fingerprint: number; malware: number }
+  let catStats = $state<CategoryStat>({ ads: 0, trackers: 0, fingerprint: 0, malware: 0 });
+  let checksTotal = $state(0);
+
+  function bumpCategory(cats: BlockCategory[]) {
+    for (const c of cats) {
+      if (c === "ads") catStats.ads++;
+      else if (c === "trackers") catStats.trackers++;
+      else if (c === "fingerprint") catStats.fingerprint++;
+      else if (c === "malware") catStats.malware++;
+    }
+    checksTotal++;
+  }
+
+  let catTotal = $derived(catStats.ads + catStats.trackers + catStats.fingerprint + catStats.malware);
 
   // ---------- обновления ----------
   let updateOffer = $state<UpdateOffer | null>(null);
@@ -445,14 +463,35 @@
       <aside class="panel">
         <h2>Приватность</h2>
         <div class="stat">
-          <span>{totalBlocked}</span>
-          <small>заблокировано трекеров</small>
+          <span>{catTotal}</span>
+          <small>заблокировано</small>
         </div>
+
+        {#if catTotal > 0}
+          <div class="cat-breakdown">
+            {#if catStats.ads > 0}
+              <div class="cat-row"><span class="dot-c ads"></span>Реклама<b>{catStats.ads}</b></div>
+            {/if}
+            {#if catStats.trackers > 0}
+              <div class="cat-row"><span class="dot-c trackers"></span>Трекеры<b>{catStats.trackers}</b></div>
+            {/if}
+            {#if catStats.fingerprint > 0}
+              <div class="cat-row"><span class="dot-c fingerprint"></span>Фингерпринт<b>{catStats.fingerprint}</b></div>
+            {/if}
+            {#if catStats.malware > 0}
+              <div class="cat-row"><span class="dot-c malware"></span>Угрозы<b>{catStats.malware}</b></div>
+            {/if}
+          </div>
+        {:else}
+          <p class="no-blocks">Пока ничего не заблокировано — откройте страницу.</p>
+        {/if}
+
         <ul>
-          <li><Icon name="check" size={15} /> Реклама и трекеры</li>
-          <li><Icon name="check" size={15} /> DNS-over-HTTPS: {settings.privacy.doh === "off" ? "выкл" : settings.privacy.doh}</li>
           <li><Icon name="check" size={15} /> Профиль: {settings.privacy.preset}</li>
-          <li><Icon name="check" size={15} /> Без телеметрии</li>
+          <li><Icon name="check" size={15} /> DNS-over-HTTPS: {settings.privacy.doh === "off" ? "выкл" : settings.privacy.doh}</li>
+          <li><Icon name="check" size={15} /> Реклама: {settings.privacy.blockAds ? "блокируется" : "разрешена"}</li>
+          <li><Icon name="check" size={15} /> Трекеры: {settings.privacy.blockTrackers ? "блокируются" : "разрешены"}</li>
+          <li><Icon name="check" size={15} /> Фингерпринт: {settings.privacy.blockFingerprint ? "защита" : "нет"}</li>
         </ul>
         <button class="panel-btn" onclick={() => { showPrivacy = false; showSettings = true; }}>
           <Icon name="settings" size={15} animate={false} /> Настройки приватности
@@ -716,6 +755,28 @@
   }
   @keyframes panel-in { from { opacity: 0; transform: translateY(-6px) scale(0.96); } }
   .panel h2 { margin: 0 0 var(--space-3); font-size: 16px; }
+  .cat-breakdown {
+    display: grid;
+    gap: 6px;
+    margin: var(--space-3) 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-m);
+    background: var(--color-surface-variant);
+  }
+  .cat-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--color-on-surface-muted);
+  }
+  .cat-row b { margin-left: auto; color: var(--color-on-surface); font-weight: 600; }
+  .dot-c { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .dot-c.ads { background: #e17055; }
+  .dot-c.trackers { background: #0a84ff; }
+  .dot-c.fingerprint { background: #7c4dff; }
+  .dot-c.malware { background: var(--color-danger); }
+  .no-blocks { font-size: 12px; color: var(--color-on-surface-muted); margin: var(--space-2) 0; }
   .panel ul { list-style: none; padding: 0; margin: var(--space-3) 0; display: grid; gap: 8px; font-size: 13px; }
   .panel li { display: flex; align-items: center; gap: 8px; }
   .panel li :global(.icon) { color: var(--color-primary); }
