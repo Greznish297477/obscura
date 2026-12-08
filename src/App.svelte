@@ -15,6 +15,7 @@
   import { animate, stagger } from "./core/animations";
   import { type BlockCategory } from "./core/blocklist";
   import { classifyUrl } from "./core/privacy";
+  import { saveSession, loadSession, clearSession } from "./core/session";
 
   const APP_VERSION = "0.1.0";
   const plat = getPlatform();
@@ -37,6 +38,7 @@
   let splashGone = $state(false);
   let shellEl: HTMLElement | undefined = $state();
   let tabEls: Record<number, HTMLButtonElement> = {};
+  let sessionReady = $state(false); // не пишем сессию, пока не прошло восстановление
 
   let activeTab = $derived(tabs.find((t) => t.id === activeId) ?? tabs[0]);
   let totalBlocked = $derived(tabs.reduce((a, t) => a + t.blocked, 0));
@@ -57,6 +59,7 @@
     applyAppearance(plat.platform);
     refreshRecent();
     const unwatch = watchSystemTheme(() => applyAppearance(plat.platform));
+    window.addEventListener("keydown", handleHotkeys);
 
     const reduce = plat.prefersReducedMotion || !settings.appearance.animations;
     const delay = reduce ? 60 : 1450;
@@ -65,7 +68,10 @@
       splashGone = true;
       const t2 = setTimeout(() => {
         phase = settings.onboardingComplete ? "app" : "onboarding";
-        if (phase === "app") enterApp();
+        if (phase === "app") {
+          restoreSessionIfEnabled();
+          enterApp();
+        }
       }, reduce ? 0 : 320);
       timers.push(t2);
     }, delay);
@@ -73,8 +79,63 @@
 
     return () => {
       unwatch();
+      window.removeEventListener("keydown", handleHotkeys);
       timers.forEach(clearTimeout);
     };
+  });
+
+  /** Восстановление вкладок из прошлой сессии, если включено в настройках. */
+  function restoreSessionIfEnabled() {
+    if (!settings.tabs.restoreSession) {
+      sessionReady = true;
+      return;
+    }
+    const s = loadSession();
+    if (!s || s.tabs.length === 0) {
+      sessionReady = true;
+      return;
+    }
+    const restored = s.tabs
+      .filter((t) => t.url)
+      .map((t, i) => ({
+        id: i + 1,
+        title: t.title || t.url,
+        url: t.url,
+        state: (t.url.startsWith("https:") ? "secure" : "warning") as "secure" | "warning",
+        blocked: 0
+      }));
+    if (restored.length === 0) {
+      sessionReady = true;
+      return;
+    }
+    tabs = restored;
+    activeId = restored[Math.min(s.activeIndex, restored.length - 1)]?.id ?? restored[0].id;
+    addressText = tabs.find((t) => t.id === activeId)?.url ?? "";
+    sessionReady = true;
+  }
+
+  // Сохраняем сессию при изменениях вкладок (debounced)
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const snapshot = tabs.map((t) => ({ url: t.url, title: t.title }));
+    const idx = tabs.findIndex((t) => t.id === activeId);
+    void snapshot;
+    void idx;
+    // не перезаписываем сохранённую сессию до восстановления
+    if (!sessionReady) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!settings.tabs.restoreSession) {
+        clearSession();
+        return;
+      }
+      const withUrl = tabs.filter((t) => t.url);
+      if (withUrl.length === 0) return; // пустую сессию не сохраняем
+      saveSession(
+        withUrl.map((t) => ({ url: t.url, title: t.title })),
+        idx < 0 ? 0 : idx
+      );
+    }, 400);
   });
 
   async function enterApp() {
@@ -91,6 +152,7 @@
 
   function finishOnboarding() {
     phase = "app";
+    sessionReady = true;
     persistSettings(settings);
     requestAnimationFrame(enterApp);
   }
@@ -184,6 +246,64 @@
     showHistory = false;
     newTab();
     navigate(url, false);
+  }
+
+  // ---------- горячие клавиши ----------
+  function cycleTab(dir: 1 | -1) {
+    if (tabs.length < 2) return;
+    const i = tabs.findIndex((t) => t.id === activeId);
+    const next = (i + dir + tabs.length) % tabs.length;
+    selectTab(tabs[next].id);
+  }
+
+  function focusAddress() {
+    const input = shellEl?.querySelector<HTMLInputElement>(".addressbar input, .bar input");
+    input?.focus();
+    input?.select();
+  }
+
+  function handleHotkeys(e: KeyboardEvent) {
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (!ctrl) return;
+    const key = e.key.toLowerCase();
+
+    switch (key) {
+      case "t":
+        e.preventDefault();
+        newTab();
+        break;
+      case "w":
+        e.preventDefault();
+        if (tabs.length > 1) closeTab(activeId, e);
+        break;
+      case "l":
+        e.preventDefault();
+        focusAddress();
+        break;
+      case "r":
+        e.preventDefault();
+        // перезагрузка активной страницы через WebView-панель
+        shellEl?.querySelector<HTMLButtonElement>('.wv-toolbar .wv-btn[title="Обновить"]')?.click();
+        break;
+      case "tab":
+        e.preventDefault();
+        cycleTab(e.shiftKey ? -1 : 1);
+        break;
+      case "h":
+        e.preventDefault();
+        showHistory = !showHistory;
+        break;
+      case ",":
+        e.preventDefault();
+        showSettings = !showSettings;
+        break;
+      case "p":
+        if (e.shiftKey) {
+          e.preventDefault();
+          showPrivacy = !showPrivacy;
+        }
+        break;
+    }
   }
 
   // ---------- обновления ----------
