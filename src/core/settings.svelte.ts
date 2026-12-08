@@ -18,6 +18,7 @@ export interface Settings {
     speed: Speed;
     density: Density;
     gradientBackground: boolean;
+    alwaysShowAddressBar: boolean;
   };
   privacy: {
     preset: PrivacyPreset;
@@ -129,7 +130,8 @@ export function defaultSettings(): Settings {
       animations: true,
       speed: "normal",
       density: "comfortable",
-      gradientBackground: true
+      gradientBackground: true,
+      alwaysShowAddressBar: false
     },
     privacy: { ...PRESETS.balanced },
     search: { engine: "duckduckgo", suggestions: true },

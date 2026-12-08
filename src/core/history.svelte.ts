@@ -76,6 +76,53 @@ export function importEntries(entries: HistoryEntry[]): number {
   return fresh.length;
 }
 
+export interface QuickSearch {
+  query: string;
+  ts: number;
+}
+
+const KEY_SEARCH = "obscura.searches.v1";
+const MAX_SEARCHES = 24;
+
+export function recordSearch(q: string): void {
+  if (!q.trim()) return;
+  const stored = readSearches();
+  const filtered = stored.filter((s) => s.query !== q);
+  const next = [{ query: q, ts: Date.now() }, ...filtered].slice(0, MAX_SEARCHES);
+  try {
+    localStorage.setItem(KEY_SEARCH, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readSearches(): QuickSearch[] {
+  try {
+    const raw = localStorage.getItem(KEY_SEARCH);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+export function removeSearch(q: string): void {
+  const next = readSearches().filter((s) => s.query !== q);
+  try {
+    localStorage.setItem(KEY_SEARCH, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearSearches(): void {
+  try {
+    localStorage.removeItem(KEY_SEARCH);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function searchHistory(query: string): HistoryEntry[] {
   const q = query.trim().toLowerCase();
   if (!q) return history.items;

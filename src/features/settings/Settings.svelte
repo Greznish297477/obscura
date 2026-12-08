@@ -228,6 +228,10 @@
               <span class="flabel">Градиентный фон</span>
               <Toggle checked={settings.appearance.gradientBackground} onchange={(v) => { settings.appearance.gradientBackground = v; save(); }} />
             </div>
+            <div class="field">
+              <span class="flabel">Всегда показывать адресную строку</span>
+              <Toggle checked={settings.appearance.alwaysShowAddressBar} onchange={(v) => { settings.appearance.alwaysShowAddressBar = v; save(); }} />
+            </div>
           </div>
 
           <div class="group">

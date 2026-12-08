@@ -4,12 +4,13 @@
   import Icon from "./core/components/ui/Icon.svelte";
   import { getPlatform } from "./core/platform";
   import { settings, persistSettings, SEARCH_ENGINES } from "./core/settings.svelte";
-  import { recordVisit, history, clearHistory } from "./core/history.svelte";
+  import { recordVisit, history, clearHistory, recordSearch, readSearches, removeSearch, type QuickSearch } from "./core/history.svelte";
   import { applyAppearance, watchSystemTheme, resolvedTheme } from "./core/appearance";
   import { checkForUpdates, installUpdate, type UpdateOffer } from "./core/updater";
   import Onboarding from "./features/onboarding/Onboarding.svelte";
   import Settings from "./features/settings/Settings.svelte";
   import History from "./features/history/History.svelte";
+  import ZenStart from "./features/browser/ZenStart.svelte";
   import { animate, stagger } from "./core/animations";
 
   const APP_VERSION = "0.1.0";
@@ -38,9 +39,20 @@
   let totalBlocked = $derived(tabs.reduce((a, t) => a + t.blocked, 0));
   let compact = plat.isMobile;
 
+  // недавние поисковые запросы для Zen-старта
+  let recentSearches = $state<QuickSearch[]>([]);
+  function refreshRecent() {
+    recentSearches = readSearches().slice(0, 8);
+  }
+  function dropRecent(q: string) {
+    removeSearch(q);
+    refreshRecent();
+  }
+
   // ---------- запуск: заставка -> онбординг/приложение ----------
   onMount(() => {
     applyAppearance(plat.platform);
+    refreshRecent();
     const unwatch = watchSystemTheme(() => applyAppearance(plat.platform));
 
     const reduce = plat.prefersReducedMotion || !settings.appearance.animations;
@@ -116,6 +128,12 @@
     tab.state = "loading";
     addressText = url;
 
+    // запоминаем сам поисковый запрос для Zen-старта
+    if (isSearch && settings.history.recordSearch) {
+      recordSearch(q);
+      refreshRecent();
+    }
+
     const hits = Math.floor(Math.random() * 7) + 2;
     tab.blocked += hits;
 
@@ -189,32 +207,54 @@
 {:else if phase === "onboarding"}
   <Onboarding oncomplete={finishOnboarding} />
 {:else}
-  <div class="shell" class:compact bind:this={shellEl}>
-    <header class="topbar">
-      <div class="brand">
-        <ObscuraLogo size={compact ? 22 : 26} state={activeTab.state} />
-        {#if !compact}<span class="brand-name">Obscura</span>{/if}
-      </div>
+    <div class="shell" class:compact bind:this={shellEl}>
+    {#if activeTab.url || settings.appearance.alwaysShowAddressBar}
+      <header class="topbar">
+        <div class="brand">
+          <ObscuraLogo size={compact ? 22 : 26} state={activeTab.state} />
+          {#if !compact}<span class="brand-name">Obscura</span>{/if}
+        </div>
 
-      <form class="addressbar" onsubmit={(e) => { e.preventDefault(); navigate(addressText); }}>
-        <span class="lock" title="Соединение">
-          <Icon name={activeTab.state === "secure" ? "lock" : activeTab.state === "warning" ? "warning" : "globe"} size={15} animate={false} />
-        </span>
-        <input bind:value={addressText} placeholder="Поиск или адрес" autocomplete="off" spellcheck="false" enterkeyhint="go" />
-        {#if activeTab.state === "loading"}<span class="spinner"></span>{/if}
-      </form>
+        <form class="addressbar" onsubmit={(e) => { e.preventDefault(); navigate(addressText); }}>
+          <span class="lock" title="Соединение">
+            <Icon name={activeTab.state === "secure" ? "lock" : activeTab.state === "warning" ? "warning" : "globe"} size={15} animate={false} />
+          </span>
+          <input bind:value={addressText} placeholder="Поиск или адрес" autocomplete="off" spellcheck="false" enterkeyhint="go" />
+          {#if activeTab.state === "loading"}<span class="spinner"></span>{/if}
+        </form>
 
-      <button class="icon-btn" title="Приватность" onclick={() => { showPrivacy = !showPrivacy; showSettings = false; }}>
-        <Icon name="shield" size={18} pulse={activeTab.state === "secure"} />
-        {#if totalBlocked > 0}<span class="badge">{totalBlocked}</span>{/if}
-      </button>
-      <button class="icon-btn" title="История" onclick={() => { showHistory = !showHistory; showPrivacy = false; }}>
-        <Icon name="history" size={18} />
-      </button>
-      <button class="icon-btn" title="Настройки" onclick={() => { showSettings = !showSettings; showPrivacy = false; }}>
-        <Icon name="settings" size={18} />
-      </button>
-    </header>
+        <button class="icon-btn" title="Приватность" onclick={() => { showPrivacy = !showPrivacy; showSettings = false; }}>
+          <Icon name="shield" size={18} pulse={activeTab.state === "secure"} />
+          {#if totalBlocked > 0}<span class="badge">{totalBlocked}</span>{/if}
+        </button>
+        <button class="icon-btn" title="История" onclick={() => { showHistory = !showHistory; showPrivacy = false; }}>
+          <Icon name="history" size={18} />
+        </button>
+        <button class="icon-btn" title="Настройки" onclick={() => { showSettings = !showSettings; showPrivacy = false; }}>
+          <Icon name="settings" size={18} />
+        </button>
+      </header>
+    {:else}
+      <!-- Zen: на пустой вкладке нет адресной строки, только плавающий поиск -->
+      <header class="zen-topbar">
+        <div class="brand">
+          <ObscuraLogo size={compact ? 22 : 26} state={activeTab.state} />
+          {#if !compact}<span class="brand-name">Obscura</span>{/if}
+        </div>
+        <div class="zen-actions">
+          <button class="icon-btn" title="Приватность" onclick={() => { showPrivacy = !showPrivacy; showSettings = false; }}>
+            <Icon name="shield" size={18} />
+            {#if totalBlocked > 0}<span class="badge">{totalBlocked}</span>{/if}
+          </button>
+          <button class="icon-btn" title="История" onclick={() => { showHistory = !showHistory; showPrivacy = false; }}>
+            <Icon name="history" size={18} />
+          </button>
+          <button class="icon-btn" title="Настройки" onclick={() => { showSettings = !showSettings; showPrivacy = false; }}>
+            <Icon name="settings" size={18} />
+          </button>
+        </div>
+      </header>
+    {/if}
 
     {#if !compact}
       <nav class="tabstrip">
@@ -248,23 +288,13 @@
           <p class="note">Оболочка готова. Рендер страниц подключается через системный WebView движок.</p>
         </div>
       {:else}
-        <div class="start">
-          <div class="start-logo">
-            <ObscuraLogo size={76} state={activeTab.state} />
-          </div>
-          <h1>Browse unseen</h1>
-          <p>Поиск не сохраняется на сервере. Трекеры блокируются. Вкладки изолированы.</p>
-          <div class="quick">
-            {#if history.items.length > 0}
-              <button class="quick-hist" onclick={() => (showHistory = true)}>
-                <Icon name="history" size={15} animate={false} />
-                Недавние
-              </button>
-            {/if}
-            <button onclick={() => navigate("duckduckgo.com")}>DuckDuckGo</button>
-            <button onclick={() => navigate("wikipedia.org")}>Wikipedia</button>
-          </div>
-        </div>
+        <ZenStart
+          recent={recentSearches}
+          engineLabel={SEARCH_ENGINES[settings.search.engine].label}
+          logoState={activeTab.state}
+          onsubmit={(q) => navigate(q)}
+          onremove={dropRecent}
+        />
       {/if}
     </main>
 
@@ -570,4 +600,19 @@
   .panel-btn:active { transform: scale(0.98); }
 
   .compact .panel { top: auto; bottom: 72px; right: 8px; left: 8px; width: auto; }
+
+  /* Zen-режим: на пустой вкладке адресная строка скрыта */
+  .zen-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+    padding-top: calc(var(--space-2) + env(safe-area-inset-top));
+    background: transparent;
+  }
+  .zen-actions {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+  }
 </style>
