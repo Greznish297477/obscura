@@ -21,6 +21,8 @@ jobs:
         continue-on-error: true
       - name: Build
         run: npm run build
+      - name: Privacy classifier tests
+        run: node scripts/test-privacy-logic.mjs
       - name: Report bundle size
         run: |
           echo "### Размер бандла" >> $GITHUB_STEP_SUMMARY

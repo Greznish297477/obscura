@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Категории блокировки — зеркалит src/core/blocklist.ts.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum BlockCategory {
     Ads,
@@ -60,20 +60,30 @@ impl PrivacyEngine {
     }
 
     /// Разбирает URL в (hostname, hostname/первый-сегмент-пути).
+    /// Query и фрагмент отбрасываются, чтобы `facebook.com/tr?id=1`
+    /// совпадал с правилом `facebook.com/tr`.
     fn parts(url: &str) -> (String, String) {
         let lower = url.to_ascii_lowercase();
-        let no_scheme = lower
+        let no_query = lower
+            .split('?')
+            .next()
+            .unwrap_or(&lower)
+            .split('#')
+            .next()
+            .unwrap_or(&lower);
+        let no_scheme = no_query
             .trim_start_matches("https://")
             .trim_start_matches("http://")
             .trim_start_matches("www.");
         let mut it = no_scheme.split('/');
         let host = it.next().unwrap_or("").split(':').next().unwrap_or("").to_string();
         let first_path = it.next().unwrap_or("").to_string();
-        if first_path.is_empty() {
-            (host.clone(), host)
+        let host_path = if first_path.is_empty() {
+            host.clone()
         } else {
-            (host, format!("{host}/{first_path}"))
-        }
+            format!("{host}/{first_path}")
+        };
+        (host, host_path)
     }
 
     /// Возвращает категории, по которым URL блокируется (пусто = разрешён).
@@ -161,5 +171,17 @@ mod tests {
         let e = PrivacyEngine::new();
         assert!(!e.is_blocked("https://example.com/"));
         assert!(!e.is_blocked("https://www.wikipedia.org/"));
+    }
+
+    #[test]
+    fn matches_path_rule_with_query() {
+        let e = PrivacyEngine::new();
+        assert!(e.is_blocked("https://facebook.com/tr?id=1&ev=PageView"));
+    }
+
+    #[test]
+    fn matches_subdomain() {
+        let e = PrivacyEngine::new();
+        assert!(e.is_blocked("https://sub.doubleclick.net/ad"));
     }
 }

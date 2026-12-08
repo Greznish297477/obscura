@@ -66,21 +66,24 @@ const RULES: { host: string; category: BlockCategory }[] = [
   { host: "coinhive.com", category: "malware" },
 ];
 
-/** Нормализует host + path без схемы. */
-function normalize(url: string): string {
+/** Нормализует host + первый сегмент пути без схемы, query и фрагмента. */
+function normalize(url: string): { host: string; hostPath: string } {
   try {
     const u = new URL(url.includes("://") ? url : `https://${url}`);
-    return (u.hostname + u.pathname).toLowerCase();
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    const seg = u.pathname.split("/").filter(Boolean)[0] ?? "";
+    const hostPath = seg ? `${host}/${seg}`.toLowerCase() : host;
+    return { host, hostPath };
   } catch {
-    return url.toLowerCase();
+    return { host: url.toLowerCase(), hostPath: url.toLowerCase() };
   }
 }
 
 export function classify(url: string): BlockVerdict {
-  const target = normalize(url);
+  const { host, hostPath } = normalize(url);
   const categories = new Set<BlockCategory>();
   for (const rule of RULES) {
-    if (target === rule.host || target.endsWith(`.${rule.host}`) || target.startsWith(rule.host)) {
+    if (host === rule.host || host.endsWith(`.${rule.host}`) || hostPath === rule.host) {
       categories.add(rule.category);
     }
   }
