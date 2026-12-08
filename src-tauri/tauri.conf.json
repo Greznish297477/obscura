@@ -42,11 +42,5 @@
     }
   },
   "plugins": {
-    "updater": {
-      "endpoints": [
-        "https://github.com/Greznish297477/obscura/releases/latest/download/latest.json"
-      ],
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY"
-    }
   }
 }

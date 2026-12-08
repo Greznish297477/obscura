@@ -3,8 +3,6 @@ mod privacy;
 
 use privacy::PrivacyEngine;
 use std::sync::Mutex;
-use tauri::Manager;
-use tauri_plugin_updater::UpdaterExt;
 
 #[tauri::command]
 fn privacy_check_url(url: String, engine: tauri::State<'_, Mutex<PrivacyEngine>>) -> Result<bool, String> {
@@ -29,44 +27,14 @@ fn privacy_clear_stats(engine: tauri::State<'_, Mutex<PrivacyEngine>>) -> Result
 }
 
 #[tauri::command]
-async fn updater_check(app: tauri::AppHandle) -> Result<Option<serde_json::Value>, String> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    match updater.check().await {
-        Ok(Some(u)) => Ok(Some(serde_json::json!({
-            "version": u.version,
-            "date": u.date,
-            "body": u.body
-        }))),
-        Ok(None) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+async fn updater_check(_app: tauri::AppHandle) -> Result<Option<serde_json::Value>, String> {
+    // Апдейтер отключён до настройки ключа подписи (docs/UPDATER.md).
+    Ok(None)
 }
 
 #[tauri::command]
-async fn updater_install(app: tauri::AppHandle) -> Result<(), String> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
-    let update = updater
-        .check()
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("no update")?;
-
-    let handle = app.clone();
-    update
-        .download_and_install(
-            move |chunk, total| {
-                use tauri::Emitter;
-                let _ = handle.emit(
-                    "updater://progress",
-                    serde_json::json!({ "chunk": chunk, "total": total }),
-                );
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    app.restart();
+async fn updater_install(_app: tauri::AppHandle) -> Result<(), String> {
+    Err("Автообновление ещё не настроено".into())
 }
 
 #[tauri::command]
@@ -99,11 +67,9 @@ pub fn run() {
     let engine = Mutex::new(PrivacyEngine::new());
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(engine)
-        .invoke_handler(tauri::command![
+        .invoke_handler(tauri::generate_handler![
             privacy_check_url,
             privacy_stats,
             privacy_clear_stats,
