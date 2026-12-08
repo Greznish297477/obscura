@@ -11,7 +11,9 @@
   import Settings from "./features/settings/Settings.svelte";
   import History from "./features/history/History.svelte";
   import ZenStart from "./features/browser/ZenStart.svelte";
+  import WebView from "./features/browser/WebView.svelte";
   import { animate, stagger } from "./core/animations";
+  import { classify, type BlockCategory } from "./core/blocklist";
 
   const APP_VERSION = "0.1.0";
   const plat = getPlatform();
@@ -134,8 +136,10 @@
       refreshRecent();
     }
 
-    const hits = Math.floor(Math.random() * 7) + 2;
-    tab.blocked += hits;
+    // настоящая классификация вместо случайных чисел
+    const verdict = classify(url);
+    const hits = verdict.blocked ? verdict.categories.length : 0;
+    if (hits > 0) tab.blocked += hits;
 
     if (record && (isSearch ? settings.history.recordSearch : true)) {
       recordVisit({ url, title: tab.title, blocked: hits });
@@ -282,11 +286,17 @@
 
     <main class="viewport">
       {#if activeTab.url}
-        <div class="page-mock">
-          <h1>{activeTab.title}</h1>
-          <p class="url">{activeTab.url}</p>
-          <p class="note">Оболочка готова. Рендер страниц подключается через системный WebView движок.</p>
-        </div>
+        <WebView
+          url={activeTab.url}
+          onblocked={(cats: BlockCategory[]) => {
+            const tab = tabs.find((t) => t.id === activeId);
+            if (tab) tab.blocked += cats.length;
+          }}
+          onurlchange={(u) => {
+            const tab = tabs.find((t) => t.id === activeId);
+            if (tab) { tab.url = u; addressText = u; }
+          }}
+        />
       {:else}
         <ZenStart
           recent={recentSearches}
