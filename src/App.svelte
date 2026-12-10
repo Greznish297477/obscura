@@ -12,6 +12,7 @@
   import History from "./features/history/History.svelte";
   import ZenStart from "./features/browser/ZenStart.svelte";
   import WebView from "./features/browser/WebView.svelte";
+  import SearchResults from "./features/browser/SearchResults.svelte";
   import { animate, stagger } from "./core/animations";
   import { type BlockCategory } from "./core/blocklist";
   import { classifyUrl } from "./core/privacy";
@@ -26,6 +27,7 @@
     url: string;
     state: "idle" | "loading" | "secure" | "warning";
     blocked: number;
+    searchQuery?: string;
   }
 
   let tabs = $state<Tab[]>([{ id: 1, title: "Новая вкладка", url: "", state: "idle", blocked: 0 }]);
@@ -188,16 +190,26 @@
 
     const tab = tabs.find((t) => t.id === activeId);
     if (!tab) return;
+
+    // поиск рисуем внутри UI (API с CORS), а не через заблокированный iframe
+    if (isSearch) {
+      tab.searchQuery = q;
+      tab.url = "";
+      tab.title = q;
+      tab.state = "idle";
+      addressText = q;
+      if (settings.history.recordSearch) {
+        recordSearch(q);
+        refreshRecent();
+      }
+      return;
+    }
+
     tab.url = url;
-    tab.title = isSearch ? q : new URL(url).hostname.replace(/^www\./, "");
+    tab.searchQuery = undefined;
+    tab.title = new URL(url).hostname.replace(/^www\./, "");
     tab.state = "loading";
     addressText = url;
-
-    // запоминаем сам поисковый запрос для Zen-старта
-    if (isSearch && settings.history.recordSearch) {
-      recordSearch(q);
-      refreshRecent();
-    }
 
     // настоящая классификация: Rust в Tauri, локальный список в dev
     void classifyUrl(url).then((verdict) => {
@@ -207,7 +219,7 @@
         if (t) t.blocked += hits;
         bumpCategory(verdict.categories);
       }
-      if (record && (isSearch ? settings.history.recordSearch : true)) {
+      if (record) {
         recordVisit({ url, title: tab.title, blocked: hits });
       }
     });
@@ -354,7 +366,7 @@
   <Onboarding oncomplete={finishOnboarding} />
 {:else}
     <div class="shell" class:compact bind:this={shellEl}>
-    {#if activeTab.url || settings.appearance.alwaysShowAddressBar}
+    {#if activeTab.url || activeTab.searchQuery || settings.appearance.alwaysShowAddressBar}
       <header class="topbar">
         <div class="brand">
           <ObscuraLogo size={compact ? 22 : 26} state={activeTab.state} />
@@ -427,7 +439,13 @@
     {/if}
 
     <main class="viewport">
-      {#if activeTab.url}
+      {#if activeTab.searchQuery}
+        <SearchResults
+          query={activeTab.searchQuery}
+          onopen={(url) => navigate(url, false)}
+          onnavigate={(url) => navigate(url, false)}
+        />
+      {:else if activeTab.url}
         <WebView
           url={activeTab.url}
           onblocked={(cats: BlockCategory[]) => {
