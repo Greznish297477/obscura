@@ -6,6 +6,7 @@ export type PrivacyPreset = "minimal" | "balanced" | "maximal" | "custom";
 export type Doh = "off" | "cloudflare" | "quad9" | "mullvad" | "nextdns";
 export type SearchEngine = "duckduckgo" | "brave" | "startpage" | "google" | "ecosia" | "yandex";
 export type UpdateChannel = "stable" | "beta" | "nightly";
+export type GradientTheme = "obscura" | "aurora" | "sunset" | "ocean" | "forest" | "mono";
 
 export interface Settings {
   onboardingComplete: boolean;
@@ -18,6 +19,8 @@ export interface Settings {
     speed: Speed;
     density: Density;
     gradientBackground: boolean;
+    gradientTheme: GradientTheme;
+    gradientIntensity: number;
     alwaysShowAddressBar: boolean;
   };
   privacy: {
@@ -131,6 +134,8 @@ export function defaultSettings(): Settings {
       speed: "normal",
       density: "comfortable",
       gradientBackground: true,
+      gradientTheme: "obscura",
+      gradientIntensity: 1,
       alwaysShowAddressBar: false
     },
     privacy: { ...PRESETS.balanced },

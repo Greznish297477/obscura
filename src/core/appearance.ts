@@ -1,5 +1,5 @@
 import type { Platform } from "./platform";
-import { settings } from "./settings.svelte";
+import { settings, type GradientTheme } from "./settings.svelte";
 
 const SPEEDS = { slow: 1.6, normal: 1, fast: 0.6 } as const;
 const BASE = { fast: 120, medium: 200, slow: 350 };
@@ -23,7 +23,17 @@ export function applyAppearance(platform: Platform): void {
   root.setAttribute("data-theme", resolvedTheme());
   root.classList.toggle("density-compact", settings.appearance.density === "compact");
   root.classList.toggle("no-motion", !settings.appearance.animations);
-  root.classList.toggle("no-gradient", !settings.appearance.gradientBackground);
+
+  // градиентная тема фона (Zen-стиль)
+  const gradientOn = settings.appearance.gradientBackground && resolvedTheme() === "dark";
+  document.body.classList.toggle("gradient-anim", gradientOn);
+  if (gradientOn) {
+    const parts = (GRADIENTS[settings.appearance.gradientTheme] ?? GRADIENTS.obscura).split(",");
+    const [g1 = "#0a0a0f", g2 = "#101c20", g3 = "#0d1321"] = parts;
+    root.style.setProperty("--g1", g1.trim());
+    root.style.setProperty("--g2", g2.trim());
+    root.style.setProperty("--g3", g3.trim());
+  }
 
   // ускорение/замедление анимаций
   const k = SPEEDS[settings.appearance.speed];
@@ -71,3 +81,13 @@ export const ACCENTS: { label: string; value: string }[] = [
   { label: "Rose", value: "#e84393" },
   { label: "Graphite", value: "#5b6470" }
 ];
+
+/** Градиентные темы в стиле Zen. */
+export const GRADIENTS: Record<GradientTheme, string> = {
+  obscura: "#0a0a0f,#101c20,#0d1321",
+  aurora: "#0f2027,#203a43,#2c5364",
+  sunset: "#2c1b3d,#4a2c6a,#7c3aed",
+  ocean: "#011627,#093f68,#00b4d8",
+  forest: "#0b1f1a,#14432c,#2d6a4f",
+  mono: "#16161a,#232329,#0f0f12"
+};

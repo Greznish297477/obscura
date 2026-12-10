@@ -147,12 +147,30 @@ html, body {
 
 #app { height: 100%; }
 
-/* Fondo-base: на Android светлый, на Liquid — тёмный пейзаж */
+/* Фон: сплошной по умолчанию, анимированный градиент из настроек */
 body::before {
   content: "";
   position: fixed; inset: 0; z-index: -1;
   background: var(--color-surface);
 }
+
+/* Анимированный градиентный фон в стиле Zen */
+body.gradient-anim::before {
+  background: linear-gradient(
+    135deg,
+    var(--g1, #0a0a0f) 0%,
+    var(--g2, #101c20) 33%,
+    var(--g3, #0d1321) 66%,
+    var(--g1, #0a0a0f) 100%
+  );
+  background-size: 300% 300%;
+  animation: gradient-shift 18s ease-in-out infinite;
+}
+@keyframes gradient-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
 [data-platform="liquid"] body::before {
   background: radial-gradient(120% 80% at 10% 0%, #1c2b4a 0%, transparent 60%),
               radial-gradient(120% 80% at 100% 100%, #4a1c3d 0%, transparent 60%),
@@ -164,5 +182,8 @@ body::before {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  body.gradient-anim::before {
+    animation: none;
   }
 }

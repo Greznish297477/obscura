@@ -14,7 +14,7 @@
     DOH_LABELS
   } from "../../core/settings.svelte";
   import type { PrivacyPreset } from "../../core/settings.svelte";
-  import { ACCENTS } from "../../core/appearance";
+  import { ACCENTS, GRADIENTS } from "../../core/appearance";
   import { history, clearHistory, historySizeKb } from "../../core/history.svelte";
   import { isDefaultBrowser, openDefaultAppsSettings } from "../../core/browser-import";
   import { onMount } from "svelte";
@@ -199,8 +199,23 @@
                 onchange={save}
               />
             </div>
+            <div class="field">
+              <span class="flabel">Плотность</span>
+              <Segmented
+                bind:value={settings.appearance.density}
+                options={[
+                  { value: "comfortable", label: "Просторно" },
+                  { value: "compact", label: "Компактно" }
+                ]}
+                onchange={save}
+              />
+            </div>
+          </div>
+
+          <div class="group">
+            <h3>Цвета</h3>
             <div class="field column">
-              <span class="flabel">Акцентный цвет</span>
+              <span class="flabel">Акцент</span>
               <div class="accents">
                 {#each ACCENTS as a (a.value)}
                   <button
@@ -214,24 +229,36 @@
               </div>
             </div>
             <div class="field">
-              <span class="flabel">Плотность</span>
-              <Segmented
-                bind:value={settings.appearance.density}
-                options={[
-                  { value: "comfortable", label: "Просторно" },
-                  { value: "compact", label: "Компактно" }
-                ]}
-                onchange={save}
-              />
-            </div>
-            <div class="field">
               <span class="flabel">Градиентный фон</span>
               <Toggle checked={settings.appearance.gradientBackground} onchange={(v) => { settings.appearance.gradientBackground = v; save(); }} />
             </div>
-            <div class="field">
-              <span class="flabel">Всегда показывать адресную строку</span>
-              <Toggle checked={settings.appearance.alwaysShowAddressBar} onchange={(v) => { settings.appearance.alwaysShowAddressBar = v; save(); }} />
-            </div>
+            {#if settings.appearance.gradientBackground}
+              <div class="field column">
+                <span class="flabel">Тема фона</span>
+                <div class="grad-themes">
+                  {#each Object.entries(GRADIENTS) as [id, colors] (id)}
+                    <button
+                      class="grad"
+                      class:sel={settings.appearance.gradientTheme === id}
+                      style="background: linear-gradient(135deg, {colors})"
+                      title={id}
+                      onclick={() => { settings.appearance.gradientTheme = id as any; save(); }}
+                    ></button>
+                  {/each}
+                </div>
+              </div>
+              <div class="field column">
+                <span class="flabel">Насыщенность</span>
+                <input
+                  type="range"
+                  min="0.2"
+                  max="1.4"
+                  step="0.05"
+                  bind:value={settings.appearance.gradientIntensity}
+                  oninput={save}
+                />
+              </div>
+            {/if}
           </div>
 
           <div class="group">
@@ -240,18 +267,20 @@
               <span class="flabel">Анимации</span>
               <Toggle checked={settings.appearance.animations} onchange={(v) => { settings.appearance.animations = v; save(); }} />
             </div>
-            <div class="field">
-              <span class="flabel">Скорость</span>
-              <Segmented
-                bind:value={settings.appearance.speed}
-                options={[
-                  { value: "slow", label: "Плавно" },
-                  { value: "normal", label: "Обычно" },
-                  { value: "fast", label: "Быстро" }
-                ]}
-                onchange={save}
-              />
-            </div>
+            {#if settings.appearance.animations}
+              <div class="field">
+                <span class="flabel">Скорость</span>
+                <Segmented
+                  bind:value={settings.appearance.speed}
+                  options={[
+                    { value: "slow", label: "Плавно" },
+                    { value: "normal", label: "Обычно" },
+                    { value: "fast", label: "Быстро" }
+                  ]}
+                  onchange={save}
+                />
+              </div>
+            {/if}
             <div class="field column">
               <span class="flabel">Скругление ({Math.round(settings.appearance.radiusScale * 100)}%)</span>
               <input
@@ -262,6 +291,14 @@
                 bind:value={settings.appearance.radiusScale}
                 oninput={save}
               />
+            </div>
+          </div>
+
+          <div class="group">
+            <h3>Панели</h3>
+            <div class="field">
+              <span class="flabel">Всегда показывать адресную строку</span>
+              <Toggle checked={settings.appearance.alwaysShowAddressBar} onchange={(v) => { settings.appearance.alwaysShowAddressBar = v; save(); }} />
             </div>
           </div>
         {:else if active === "privacy"}
@@ -642,6 +679,17 @@
   }
   .accent:hover { transform: scale(1.12); }
   .accent.sel { box-shadow: 0 0 0 2px var(--color-surface-strong), 0 0 0 4px var(--ac); }
+
+  .grad-themes { display: flex; gap: 10px; flex-wrap: wrap; }
+  .grad {
+    width: 46px; height: 34px;
+    border-radius: var(--radius-m);
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: transform var(--motion-fast) var(--motion-ease-spring), box-shadow var(--motion-fast);
+  }
+  .grad:hover { transform: scale(1.06); }
+  .grad.sel { box-shadow: 0 0 0 2px var(--color-surface-strong), 0 0 0 4px var(--color-primary); }
 
   input[type="range"] {
     width: 100%;
